@@ -515,6 +515,14 @@ function Ensure-AiBosPersianTts($info, [string]$stage){
   }
 }
 
+function Sync-AiBosAssistant($info){
+  $source=Join-Path $info.Root 'BrowserExtension'
+  $helper=Join-Path $source 'Update-AiBOSAssistant.ps1'
+  if(!(Test-Path -LiteralPath $helper)){Write-Warning '[Assistant] This package has no extension updater; existing extension was retained.';return}
+  try{& $helper -SourcePath $source -InstallRoot $InstallRoot}
+  catch{Write-Warning "[Assistant] ERP is installed, but browser extension synchronization needs attention: $($_.Exception.Message)"}
+}
+
 function Install-Channel($info){
   $backup=$null
   Write-Host "=== iMonitor iBOS $($info.Name) ===" -ForegroundColor Cyan
@@ -528,6 +536,7 @@ function Install-Channel($info){
   if(!$Force -and $installed -eq $rel.Tag){
     Write-Host "Already current: $($rel.Tag)"
     Ensure-AiBosPersianTts $info $info.Root
+    Sync-AiBosAssistant $info
     return
   }
   $work=Join-Path $workRoot ('imonitor-'+$info.Key+'-'+[guid]::NewGuid().ToString('N'));New-Item -ItemType Directory -Force -Path $work,(Split-Path $info.State -Parent)|Out-Null
@@ -670,6 +679,7 @@ function Install-Channel($info){
     if($info.Name -ne 'Test' -and (Test-Path $backup)){Remove-Item $backup -Recurse -Force -ErrorAction SilentlyContinue}
     Write-Host "[PROGRESS 100] Installation and health verification succeeded"
     Copy-Item (Join-Path $info.Root 'Install-iMonitorERP.ps1') $stableInstaller -Force
+    Sync-AiBosAssistant $info
     Configure-UpdateTask $info
     Set-Content $info.State $rel.Tag -Encoding ASCII;Write-Host "[OK] $($rel.Tag) -> http://127.0.0.1:$($info.Port)/ ; DB=$($info.Database) ; Folder=$($info.Folder)" -ForegroundColor Green
   }catch{
@@ -696,3 +706,4 @@ try{
   if($channelErrors.Count -gt 0){throw ("One or more channels failed:" + [Environment]::NewLine + ($channelErrors -join [Environment]::NewLine))}
 }
 finally{if($installMutex){$installMutex.ReleaseMutex();$installMutex.Dispose()}}
+

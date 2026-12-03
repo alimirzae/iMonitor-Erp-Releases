@@ -215,6 +215,8 @@ public sealed class OrchestratorService
                     $". Automatic rollback is disabled. Previous files are preserved at '{rollbackDir}'.");
             }
             AppendHistory(m.Id, new VersionHealthRecord(tag, DateTime.UtcNow, "Healthy", health.Message, backup?.BackupId, actual));
+            try { SyncBrowserAssistant(m.InstallRoot, current); }
+            catch (Exception ex) { progress?.Invoke("افزونه مرورگر", 96, "برنامه نصب شد؛ به‌روزرسانی افزونه نیازمند بررسی است: " + ex.Message); }
             PruneOldBackups(m.Id);
             PruneOldPackages(m.Id);
             progress?.Invoke("تکمیل", 100, health.Message);
@@ -225,6 +227,44 @@ public sealed class OrchestratorService
             AppendHistory(m.Id, new VersionHealthRecord(tag, DateTime.UtcNow, "Failed", ex.Message, backup?.BackupId, null));
             throw;
         }
+    }
+
+    private static void SyncBrowserAssistant(string installRoot, string current)
+    {
+        var source = Path.Combine(current, "BrowserExtension");
+        var manifestPath = Path.Combine(source, "manifest.json");
+        if (!File.Exists(manifestPath)) return;
+        using var manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        if (manifest.RootElement.GetProperty("name").GetString() != "AiBOS Assistant")
+            throw new InvalidOperationException("Unexpected browser extension package.");
+        var version = Version.Parse(manifest.RootElement.GetProperty("version").GetString()!);
+        var root = Path.GetFullPath(installRoot).TrimEnd(Path.DirectorySeparatorChar);
+        var destination = Path.GetFullPath(Path.Combine(root, "AiBOS-Assistant"));
+        if (!destination.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Invalid extension destination.");
+        var existing = Path.Combine(destination, "manifest.json");
+        if (File.Exists(existing))
+        {
+            using var old = JsonDocument.Parse(File.ReadAllText(existing));
+            if (Version.TryParse(old.RootElement.GetProperty("version").GetString(), out var oldVersion) && oldVersion > version) return;
+        }
+        Directory.CreateDirectory(destination);
+        if ((File.GetAttributes(destination) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidOperationException("Assistant destination cannot be a reparse point.");
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            if (string.Equals(file, manifestPath, StringComparison.OrdinalIgnoreCase)) continue;
+            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("Extension contains a reparse point.");
+            var target = Path.GetFullPath(Path.Combine(destination, Path.GetRelativePath(source, file)));
+            if (!target.StartsWith(destination + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Invalid extension file path.");
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, true);
+        }
+        File.Copy(manifestPath, existing, true);
+        File.WriteAllText(Path.Combine(destination, "installation-status.json"),
+            JsonSerializer.Serialize(new { Version = version.ToString(), Path = destination, UpdatedUtc = DateTime.UtcNow,
+                FirstInstall = "LoadUnpackedOrManagedSignedPackage", ProfilesModified = false }));
     }
 
     public async Task<VersionOperationResult> RollbackToVersionAsync(string id, string tag, CancellationToken cancellationToken = default)
@@ -1414,3 +1454,4 @@ public sealed record ProcessResult(int ExitCode, string StdOut, string StdErr);
 public sealed record ReleaseInfo(string Tag, DateTime PublishedAtUtc, IReadOnlyList<string> Assets, bool Eligible);
 public sealed record VersionHealthRecord(string Tag, DateTime CheckedAtUtc, string Status, string Message, string? BackupId, string? PackageSha256);
 public sealed record VersionOperationResult(string Tag, bool Success, string Status, string Message, string? BackupId);
+
