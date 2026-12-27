@@ -442,12 +442,9 @@ app.MapPost("/api/install", async (InstallRequest request, IHttpClientFactory cl
     Directory.CreateDirectory(scriptDirectory);
     var scriptPath = Path.Combine(scriptDirectory, "Install-iMonitorERP-v2.1.6.ps1");
 
-    if (!File.Exists(scriptPath) || request.RefreshInstaller)
-    {
-        var http = clients.CreateClient();
-        http.Timeout = TimeSpan.FromSeconds(60);
-        await DownloadInstallerScriptAsync(http, scriptPath);
-    }
+    var http = clients.CreateClient();
+    http.Timeout = TimeSpan.FromSeconds(60);
+    await DownloadInstallerScriptAsync(http, scriptPath);
 
     var args = new List<string>
     {
@@ -478,15 +475,7 @@ app.Run();
 
 static async Task DownloadInstallerScriptAsync(HttpClient http, string destination, CancellationToken cancellationToken = default)
 {
-    http.DefaultRequestHeaders.UserAgent.ParseAdd("iMonitorERP-Setup/1.0");
-    http.DefaultRequestHeaders.CacheControl = new() { NoCache = true, NoStore = true };
-    var scriptUrl = "https://raw.githubusercontent.com/alimirzae/iMonitor-Erp-Releases/43d1f2e1c66d82a6f3e98ecef2937ebe773c089c/scripts/Install-iMonitorERP-v2.1.6.ps1";
-    var bytes = await http.GetByteArrayAsync(scriptUrl, cancellationToken);
-    var text = System.Text.Encoding.UTF8.GetString(bytes);
-    if (!text.Contains("function Stop-ChannelHost", StringComparison.Ordinal) || !text.Contains("Get-WebAppPoolState", StringComparison.Ordinal))
-        throw new InvalidOperationException("Downloaded Posiran installer asset failed the version contract.");
-    await File.WriteAllBytesAsync(destination, bytes, cancellationToken);
-    Console.WriteLine("Installer script downloaded from iMonitor ERP installer release v2.1.6.");
+    await InstallerScriptProvider.PrepareAsync(http, destination, true, cancellationToken);
 }
 
 static InstallerProcessResult RunPowerShell(IEnumerable<string> args)

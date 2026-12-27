@@ -6,6 +6,8 @@ on:
     branches: [ main ]
     paths:
       - 'installer/PosiranERP.Installer.Web/**'
+      - 'installer/InstallerScriptProvider.cs'
+      - 'scripts/Install-iMonitorERP-v2.1.6.ps1'
       - '.github/workflows/publish-posiran-installer-preview.yml'
 
 permissions:
@@ -24,6 +26,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+
+      - name: Validate bundled iMonitor PowerShell installer
+        shell: powershell
+        run: |
+          $tokens=$null; $errors=$null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/Install-iMonitorERP-v2.1.6.ps1'),[ref]$tokens,[ref]$errors)
+          if($errors.Count){ $errors | ForEach-Object { Write-Host $_.Message }; throw 'Bundled installer syntax invalid' }
 
       - name: Publish self-contained setup host
         shell: powershell

@@ -18,4 +18,8 @@
   <ItemGroup>
     <Content Include="Invoke-ERPWatchdog.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" ExcludeFromSingleFile="true" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\InstallerScriptProvider.cs" Link="InstallerScriptProvider.cs" />
+    <EmbeddedResource Include="..\..\scripts\Install-iMonitorERP-v2.1.6.ps1" LogicalName="AiBOS.Install-iMonitorERP.ps1" />
+  </ItemGroup>
 </Project>

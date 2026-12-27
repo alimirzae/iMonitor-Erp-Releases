@@ -777,15 +777,14 @@ app.MapPost("/api/install", async (InstallRequest request, IHttpClientFactory cl
     Directory.CreateDirectory(scriptDirectory);
     var scriptPath = Path.Combine(scriptDirectory, isIMonitor ? "Install-iMonitorERP-v2.1.6.ps1" : "Install-PosiranERP-v1.0.5.ps1");
 
-    if (!File.Exists(scriptPath) || request.RefreshInstaller)
-    {
-        logs.Progress(op.Id,"اسکریپت نصاب",5,$"بررسی cache: {scriptPath}");
-        var http = clients.CreateClient();
-        http.Timeout = TimeSpan.FromSeconds(45);
-        try { await DownloadInstallerScriptAsync(http, scriptPath, isIMonitor, requestCt); logs.Progress(op.Id,"اسکریپت نصاب",8,"اسکریپت دریافت و تأیید شد"); }
-        catch(Exception ex) when(File.Exists(scriptPath)) { logs.Add(op.Id,"warn","دریافت اسکریپت ناموفق بود؛ از نسخه cache شده استفاده می‌شود. "+ex.Message); }
-        catch(Exception ex) { logs.Complete(op.Id,false,"دریافت اسکریپت ناموفق: "+ex.Message); throw; }
-    }
+    logs.Progress(op.Id,"اسکریپت نصاب",5,$"اعتبارسنجی نصاب: {scriptPath}");
+    var http = clients.CreateClient();
+    http.Timeout = TimeSpan.FromSeconds(45);
+    if (isIMonitor || !File.Exists(scriptPath) || request.RefreshInstaller)
+        await DownloadInstallerScriptAsync(http, scriptPath, isIMonitor, requestCt);
+    else
+        await InstallerScriptProvider.ValidateAsync(scriptPath, requestCt);
+    logs.Progress(op.Id,"اسکریپت نصاب",8,"اسکریپت معتبر آماده اجرا است");
 
     var args = new List<string>
     {
@@ -973,15 +972,7 @@ app.Run();
 
 static async Task DownloadInstallerScriptAsync(HttpClient http, string destination, bool isIMonitor = false, CancellationToken cancellationToken = default)
 {
-    http.DefaultRequestHeaders.UserAgent.ParseAdd("PosiranERP-Setup/1.0");
-    http.DefaultRequestHeaders.CacheControl = new() { NoCache = true, NoStore = true };
-    var scriptUrl = isIMonitor ? "https://raw.githubusercontent.com/alimirzae/iMonitor-Erp-Releases/43d1f2e1c66d82a6f3e98ecef2937ebe773c089c/scripts/Install-iMonitorERP-v2.1.6.ps1" : "https://github.com/alimirzae/iMonitor-Erp-Releases/releases/download/posiran-erp-installer-v1.0.5/Install-PosiranERP-v1.0.5.ps1";
-    var bytes = await http.GetByteArrayAsync(scriptUrl, cancellationToken);
-    var text = System.Text.Encoding.UTF8.GetString(bytes);
-    if (!text.Contains("function Stop-ChannelHost", StringComparison.Ordinal) || !text.Contains("Get-WebAppPoolState", StringComparison.Ordinal))
-        throw new InvalidOperationException("Downloaded Posiran installer asset failed the version contract.");
-    await File.WriteAllBytesAsync(destination, bytes, cancellationToken);
-    Console.WriteLine("Installer script downloaded from Posiran ERP installer release v1.0.5.");
+    await InstallerScriptProvider.PrepareAsync(http, destination, isIMonitor, cancellationToken);
 }
 
 static async Task<InstallerProcessResult> RunPowerShellAsync(IEnumerable<string> args, int timeoutMs, OperationLogStore logs, string operationId, CancellationToken cancellationToken)
